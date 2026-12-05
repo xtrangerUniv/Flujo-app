@@ -32,10 +32,9 @@ export const Topbar: React.FC = () => {
   const rolActual = useConfigStore((state) => state.rolActual);
   const trabajadorActual = useConfigStore((state) => state.trabajadorActual);
   const usuarioActualId = useConfigStore((state) => state.usuarioActualId);
-  const cambiarRol = useConfigStore((state) => state.cambiarRol);
   const cerrarSesion = useConfigStore((state) => state.cerrarSesion);
   const cambiarContrasena = useUsuariosStore((state) => state.cambiarContrasena);
-  const { modo, alternarModoTema, cambiarVista, mostrarToast } = useUi();
+  const { modo, alternarModoTema, mostrarToast } = useUi();
 
   const movimientos = useMovimientosStore((state) => state.movimientos);
   const usuarios = useUsuariosStore((state) => state.usuarios);
