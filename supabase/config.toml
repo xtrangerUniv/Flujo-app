@@ -1,0 +1,2 @@
+[functions.flujo-db]
+verify_jwt = false
