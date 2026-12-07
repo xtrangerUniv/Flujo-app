@@ -11,15 +11,38 @@ const obtenerConfiguracion = () => {
   return { url: url.replace(/\/+$/, ''), publishableKey };
 };
 
-let tokenSesion = '';
+const CLAVE_TOKEN_SESION = 'flujo_skc_token_sesion';
+
+const leerTokenSesion = (): string => {
+  try {
+    return localStorage.getItem(CLAVE_TOKEN_SESION) || '';
+  } catch (error) {
+    console.error('No se pudo leer la sesión guardada:', error);
+    return '';
+  }
+};
+
+let tokenSesion = leerTokenSesion();
 
 export const establecerTokenSesion = (token: string): void => {
   tokenSesion = token;
+  try {
+    localStorage.setItem(CLAVE_TOKEN_SESION, token);
+  } catch (error) {
+    console.error('No se pudo guardar la sesión en este navegador:', error);
+  }
 };
 
 export const limpiarTokenSesion = (): void => {
   tokenSesion = '';
+  try {
+    localStorage.removeItem(CLAVE_TOKEN_SESION);
+  } catch (error) {
+    console.error('No se pudo borrar la sesión guardada:', error);
+  }
 };
+
+export const hayTokenSesion = (): boolean => Boolean(tokenSesion);
 
 export const llamarFuncionSupabase = async <T extends RespuestaFuncion>(
   action: string,

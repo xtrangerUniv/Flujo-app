@@ -28,11 +28,22 @@ export const calcularDiasRestantes = (fechaLimite: string, hoy = new Date()): nu
   return Math.round((limite - hoyUtc) / 86_400_000);
 };
 
+const fechaIsoValida = (valor: string): boolean => {
+  const fecha = valor.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!fecha) return false;
+  const [, anio, mes, dia] = fecha;
+  const validada = new Date(Date.UTC(Number(anio), Number(mes) - 1, Number(dia)));
+  return validada.getUTCFullYear() === Number(anio) &&
+    validada.getUTCMonth() === Number(mes) - 1 &&
+    validada.getUTCDate() === Number(dia);
+};
+
 export const validarProyecto = (entrada: {
   id?: string;
   nombre: string;
   cliente: string;
   finalizado: boolean;
+  fechaInicio: string;
   fechaLimite: string;
 }, proyectos: ProyectoDB[], rolSolicitante: RolUsuario) => {
   if (rolSolicitante !== 'manager') throw new Error('PROYECTO_NO_AUTORIZADO');
@@ -42,16 +53,11 @@ export const validarProyecto = (entrada: {
   if (proyectos.some((proyecto) => proyecto.id !== entrada.id && normalizarTexto(proyecto.nombre) === normalizarTexto(nombre))) {
     throw new Error('PROYECTO_NOMBRE_DUPLICADO');
   }
-  if (entrada.fechaLimite) {
-    const fecha = entrada.fechaLimite.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!fecha) throw new Error('FECHA_LIMITE_INVALIDA');
-    const [, anio, mes, dia] = fecha;
-    const limite = new Date(Date.UTC(Number(anio), Number(mes) - 1, Number(dia)));
-    if (limite.getUTCFullYear() !== Number(anio) || limite.getUTCMonth() !== Number(mes) - 1 || limite.getUTCDate() !== Number(dia)) {
-      throw new Error('FECHA_LIMITE_INVALIDA');
-    }
-  }
-  return { ...entrada, nombre, cliente };
+  const fechaInicio = entrada.fechaInicio.trim();
+  const fechaLimite = entrada.fechaLimite.trim();
+  if (fechaInicio && !fechaIsoValida(fechaInicio)) throw new Error('FECHA_INICIO_INVALIDA');
+  if (fechaLimite && !fechaIsoValida(fechaLimite)) throw new Error('FECHA_LIMITE_INVALIDA');
+  return { ...entrada, nombre, cliente, fechaInicio, fechaLimite };
 };
 
 export const validarEliminarProyecto = (id: string, proyectos: ProyectoDB[], rolSolicitante: RolUsuario): void => {

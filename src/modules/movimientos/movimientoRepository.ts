@@ -1,6 +1,7 @@
 import {
   dbCrearTransferencia,
   dbEliminarMovimientoLogico,
+  dbImportarProveedores,
   dbGuardarMovimiento,
   dbGuardarProveedor,
   dbObtenerSnapshot,
@@ -13,6 +14,7 @@ import {
 } from './movimientoService';
 import type { DatosEntradaMovimiento, DatosEntradaProveedor } from './movimientoService';
 import type { RolUsuario } from '../common/roles';
+import type { ProveedorExcel } from '../proveedores/proveedorImportService';
 
 export const cargarDatosInicialesRepositorio = (): Promise<BaseDatosEsquema> => dbObtenerSnapshot();
 
@@ -58,4 +60,13 @@ export const eliminarMovimientoRepositorio = async (id: string): Promise<BaseDat
 export const guardarProveedorRepositorio = async (entrada: DatosEntradaProveedor): Promise<BaseDatosEsquema> => {
   await dbGuardarProveedor(validarNuevoProveedor(entrada));
   return dbObtenerSnapshot();
+};
+
+export const importarProveedoresRepositorio = async (
+  entradas: ProveedorExcel[],
+  rol: RolUsuario,
+): Promise<{ snapshot: BaseDatosEsquema; creados: number; duplicados: number }> => {
+  if (rol !== 'manager') throw new Error('PROVEEDOR_NO_AUTORIZADO');
+  const resultado = await dbImportarProveedores(entradas);
+  return { ...resultado, snapshot: await dbObtenerSnapshot() };
 };

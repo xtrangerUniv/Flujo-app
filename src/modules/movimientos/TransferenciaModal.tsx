@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Autocomplete, Dialog, DialogTitle, DialogContent, DialogActions, Button, IconButton, Stack, TextField, Typography } from '@mui/material';
+import { Autocomplete, CircularProgress, Dialog, DialogTitle, DialogContent, DialogActions, Button, IconButton, Stack, TextField, Typography } from '@mui/material';
 import { X } from 'lucide-react';
 import { useConfigStore } from '../common/configStore';
 import { useMovimientosStore } from './movimientoStore';
@@ -51,18 +51,24 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
   const [tarjetaDestinoId, setTarjetaDestinoId] = useState(destinatarioInicial);
   const [tarjetaOrigenId, setTarjetaOrigenId] = useState(tarjetaOrigenPreferida?.id || '');
   const [monto, setMonto] = useState('');
+  const [guardando, setGuardando] = useState(false);
   const [errores, setErrores] = useState<Partial<Record<CampoTransferencia, string>>>({});
   const tarjetaOrigen = tarjetasOrigen.length === 1
     ? tarjetasOrigen[0]
     : tarjetasOrigen.find((tarjeta) => tarjeta.id === tarjetaOrigenId);
   const destinos = tarjetas.filter((tarjeta) => tarjeta.id !== tarjetaOrigen?.id && tarjeta.activo);
 
-  const cerrar = () => {
+  const cerrarForzado = () => {
     setTarjetaOrigenId('');
     setTarjetaDestinoId(initialRecipientId);
     setMonto('');
     setErrores({});
     onClose();
+  };
+
+  const cerrar = () => {
+    if (guardando) return;
+    cerrarForzado();
   };
 
   const limpiarError = (campo: CampoTransferencia) => {
@@ -84,6 +90,7 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
 
   const enviar = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (guardando) return;
     const nuevosErrores: Partial<Record<CampoTransferencia, string>> = {};
     if (tarjetasOrigen.length > 1 && !tarjetaOrigen) {
       nuevosErrores.origen = 'Selecciona la cuenta desde la que enviarás el dinero.';
@@ -102,6 +109,7 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
     }
     if (!tarjetaOrigen) return;
 
+    setGuardando(true);
     try {
       await registrarTransferencia({
         monto: Number(monto),
@@ -109,7 +117,7 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
         tarjetaDestinoId,
         usuarioActualId,
       });
-      cerrar();
+      cerrarForzado();
       mostrarToast('Transferencia enviada.');
     } catch (error) {
       const codigo = error instanceof Error ? error.message : '';
@@ -128,6 +136,8 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
       } else {
         mostrarToast('No se pudo completar el envío. Revisa las cuentas y vuelve a intentarlo.');
       }
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -136,7 +146,7 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
       <form onSubmit={enviar} noValidate>
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700 }}>
           Enviar dinero
-          <IconButton aria-label="Cerrar" onClick={cerrar} size="small"><X size={19} /></IconButton>
+          <IconButton aria-label="Cerrar" onClick={cerrar} size="small" disabled={guardando}><X size={19} /></IconButton>
         </DialogTitle>
         <DialogContent>
           {tarjetasOrigen.length === 0 ? (
@@ -225,14 +235,14 @@ const TransferenciaDialog: React.FC<Props> = ({ open, onClose, initialRecipientI
           )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={cerrar} color="inherit">Cancelar</Button>
+          <Button onClick={cerrar} color="inherit" disabled={guardando}>Cancelar</Button>
           <Button
             type="submit"
             variant="contained"
             color="success"
-            disabled={!tarjetaOrigen || !destinos.length}
+            disabled={!tarjetaOrigen || !destinos.length || guardando}
           >
-            Enviar
+            {guardando ? <CircularProgress size={20} color="inherit" /> : 'Enviar'}
           </Button>
         </DialogActions>
       </form>

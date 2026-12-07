@@ -1,4 +1,4 @@
-import { llamarFuncionSupabase, limpiarTokenSesion, establecerTokenSesion } from './supabaseGateway';
+import { hayTokenSesion, llamarFuncionSupabase, limpiarTokenSesion, establecerTokenSesion } from './supabaseGateway';
 
 export type TipoMovimiento = 'expense' | 'income' | 'transfer';
 export type EstadoDocumento = 'none' | 'done';
@@ -24,6 +24,7 @@ export interface ProyectoDB {
   cliente: string;
   activo: boolean;
   finalizado: boolean;
+  fechaInicio?: string;
   fechaLimite?: string;
   fechaCreacion?: string;
 }
@@ -78,6 +79,20 @@ export interface BaseDatosEsquema {
   tarjetas: TarjetaDB[];
 }
 
+export interface EntradaProyectoImportada {
+  nombre: string;
+  cliente: string;
+  finalizado: boolean;
+  fechaInicio: string;
+  fechaLimite: string;
+}
+
+export interface EntradaProveedorImportado {
+  nombreComercial: string;
+  razonSocial: string;
+  ruc: string;
+}
+
 // Serializa operaciones locales; la revisión de Supabase protege frente a otras sesiones.
 let colaPromesas: Promise<unknown> = Promise.resolve();
 
@@ -86,6 +101,16 @@ function ejecutarEnCola<T>(operacion: () => Promise<T> | T): Promise<T> {
   colaPromesas = siguiente.catch(() => {});
   return siguiente;
 }
+
+const fechaIsoValida = (valor: string): boolean => {
+  const coincidencia = valor.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!coincidencia) return false;
+  const [, anio, mes, dia] = coincidencia;
+  const fecha = new Date(Date.UTC(Number(anio), Number(mes) - 1, Number(dia)));
+  return fecha.getUTCFullYear() === Number(anio) &&
+    fecha.getUTCMonth() === Number(mes) - 1 &&
+    fecha.getUTCDate() === Number(dia);
+};
 
 let revisionActual: number | null = null;
 
@@ -112,6 +137,20 @@ export const dbIniciarSesion = async (nombre: string, contrasena: string): Promi
   );
   establecerTokenSesion(respuesta.token);
   return respuesta.usuario;
+};
+
+export const dbRestaurarSesion = async (): Promise<UsuarioDB | null> => {
+  if (!hayTokenSesion()) return null;
+  try {
+    const respuesta = await llamarFuncionSupabase<{ usuario: UsuarioDB }>('session');
+    return respuesta.usuario;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'SESION_INVALIDA') {
+      limpiarTokenSesion();
+      return null;
+    }
+    throw error;
+  }
 };
 
 export const dbCerrarSesion = async (): Promise<void> => {
@@ -211,6 +250,7 @@ export const dbGuardarProyecto = async (entrada: {
   nombre: string;
   cliente: string;
   finalizado: boolean;
+  fechaInicio: string;
   fechaLimite: string;
 }): Promise<ProyectoDB> => {
   return ejecutarEnCola(async () => {
@@ -224,21 +264,16 @@ export const dbGuardarProyecto = async (entrada: {
     const existente = entrada.id ? bd.proyectos.find((proyecto) => proyecto.id === entrada.id) : undefined;
     if (entrada.id && !existente) throw new Error('PROYECTO_NO_ENCONTRADO');
     const fechaLimite = entrada.fechaLimite.trim();
-    if (fechaLimite) {
-      const coincidencia = fechaLimite.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (!coincidencia) throw new Error('FECHA_LIMITE_INVALIDA');
-      const [, anio, mes, dia] = coincidencia;
-      const fechaValidada = new Date(Date.UTC(Number(anio), Number(mes) - 1, Number(dia)));
-      if (fechaValidada.getUTCFullYear() !== Number(anio) || fechaValidada.getUTCMonth() !== Number(mes) - 1 || fechaValidada.getUTCDate() !== Number(dia)) {
-        throw new Error('FECHA_LIMITE_INVALIDA');
-      }
-    }
+    if (fechaLimite && !fechaIsoValida(fechaLimite)) throw new Error('FECHA_LIMITE_INVALIDA');
+    const fechaInicio = entrada.fechaInicio.trim();
+    if (fechaInicio && !fechaIsoValida(fechaInicio)) throw new Error('FECHA_INICIO_INVALIDA');
     const proyecto: ProyectoDB = {
       id: existente?.id || `PRJ-${crypto.randomUUID()}`,
       nombre,
       cliente,
       activo: true,
       finalizado: entrada.finalizado,
+      fechaInicio,
       fechaLimite,
       fechaCreacion: existente?.fechaCreacion || new Date().toISOString(),
     };
@@ -248,6 +283,44 @@ export const dbGuardarProyecto = async (entrada: {
     return proyecto;
   });
 };
+
+export const dbImportarProyectos = async (
+  entradas: EntradaProyectoImportada[],
+): Promise<{ creados: number; duplicados: number }> => ejecutarEnCola(async () => {
+  const bd = await leerAlmacenamiento();
+  const nombres = new Set(bd.proyectos.map((proyecto) => proyecto.nombre.trim().toLocaleLowerCase('es-EC')));
+  const ahora = new Date().toISOString();
+  const nuevos: ProyectoDB[] = [];
+  let duplicados = 0;
+  for (const entrada of entradas) {
+    const nombre = entrada.nombre.trim();
+    const cliente = entrada.cliente.trim();
+    if (!nombre || !cliente) throw new Error('PROYECTO_DATOS_REQUERIDOS');
+    if (entrada.fechaInicio && !fechaIsoValida(entrada.fechaInicio)) throw new Error('FECHA_INICIO_INVALIDA');
+    if (entrada.fechaLimite && !fechaIsoValida(entrada.fechaLimite)) throw new Error('FECHA_LIMITE_INVALIDA');
+    const clave = nombre.toLocaleLowerCase('es-EC');
+    if (nombres.has(clave)) {
+      duplicados += 1;
+      continue;
+    }
+    nombres.add(clave);
+    nuevos.push({
+      id: `PRJ-${crypto.randomUUID()}`,
+      nombre,
+      cliente,
+      activo: true,
+      finalizado: entrada.finalizado,
+      fechaInicio: entrada.fechaInicio,
+      fechaLimite: entrada.fechaLimite,
+      fechaCreacion: ahora,
+    });
+  }
+  if (nuevos.length) {
+    bd.proyectos.unshift(...nuevos);
+    await escribirAlmacenamiento(bd);
+  }
+  return { creados: nuevos.length, duplicados };
+});
 
 export const dbEliminarProyecto = async (id: string): Promise<void> => {
   return ejecutarEnCola(async () => {
@@ -474,3 +547,39 @@ export const dbGuardarProveedor = async (entrada: {
     return nuevo;
   });
 };
+
+export const dbImportarProveedores = async (
+  entradas: EntradaProveedorImportado[],
+): Promise<{ creados: number; duplicados: number }> => ejecutarEnCola(async () => {
+  const bd = await leerAlmacenamiento();
+  const ahora = new Date().toISOString();
+  const nuevos: ProveedorDB[] = [];
+  let duplicados = 0;
+  for (const entrada of entradas) {
+    const valores = [entrada.nombreComercial, entrada.razonSocial, entrada.ruc]
+      .map((valor) => valor.trim());
+    if (!valores.some(Boolean)) throw new Error('PROVEEDOR_DATOS_REQUERIDOS');
+    const claves = valores.filter(Boolean).map((valor) => valor.toLocaleLowerCase('es-EC'));
+    const coincide = [...bd.proveedores, ...nuevos].some((proveedor) =>
+      [proveedor.nombreComercial, proveedor.razonSocial, proveedor.ruc]
+        .some((valor) => valor && claves.includes(valor.trim().toLocaleLowerCase('es-EC')))
+    );
+    if (coincide) {
+      duplicados += 1;
+      continue;
+    }
+    nuevos.push({
+      id: `PRV-${crypto.randomUUID()}`,
+      nombreComercial: entrada.nombreComercial.trim(),
+      razonSocial: entrada.razonSocial.trim(),
+      ruc: entrada.ruc.trim(),
+      activo: true,
+      fechaCreacion: ahora,
+    });
+  }
+  if (nuevos.length) {
+    bd.proveedores.push(...nuevos);
+    await escribirAlmacenamiento(bd);
+  }
+  return { creados: nuevos.length, duplicados };
+});

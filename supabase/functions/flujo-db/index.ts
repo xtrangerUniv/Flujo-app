@@ -11,6 +11,7 @@ type AppState = {
 };
 
 type Actor = { id: string; nombre: string; rol: 'worker' | 'manager' };
+type LoadedState = { datos: AppState; revision: number; relacional: boolean };
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -62,17 +63,17 @@ const cargarFilas = async (tabla: string, columnaOrden = 'id'): Promise<Record<s
   }
 };
 
-const cargarEstadoJson = async (): Promise<{ datos: AppState; revision: number }> => {
+const cargarEstadoJson = async (): Promise<LoadedState> => {
   const { data, error } = await supabase
     .from('flujo_estado')
     .select('datos, revision')
     .eq('id', 'principal')
     .single();
   if (error) throw new Error('FLUJO_ESTADO_NO_DISPONIBLE');
-  return { datos: { ...emptyState(), ...data.datos } as AppState, revision: Number(data.revision) };
+  return { datos: { ...emptyState(), ...data.datos } as AppState, revision: Number(data.revision), relacional: false };
 };
 
-const cargarEstadoRelacional = async (revision: number): Promise<{ datos: AppState; revision: number }> => {
+const cargarEstadoRelacional = async (revision: number): Promise<LoadedState> => {
   const [movimientoRows, proyectoRows, proveedorRows, categoriaRows, tarjetaRows, usuarioRows] =
     await Promise.all([
       cargarFilas('flujo_movimientos'),
@@ -113,6 +114,7 @@ const cargarEstadoRelacional = async (revision: number): Promise<{ datos: AppSta
       cliente: row.cliente,
       activo: row.activo,
       finalizado: row.finalizado,
+      fechaInicio: row.fecha_inicio || '',
       fechaLimite: row.fecha_limite || '',
       fechaCreacion: row.fecha_creacion,
     })),
@@ -148,10 +150,10 @@ const cargarEstadoRelacional = async (revision: number): Promise<{ datos: AppSta
       .map((row) => String(row.nombre_usuario)),
   };
 
-  return { datos, revision };
+  return { datos, revision, relacional: true };
 };
 
-const cargarEstado = async (): Promise<{ datos: AppState; revision: number }> => {
+const cargarEstado = async (): Promise<LoadedState> => {
   const { data: revisionRow, error } = await supabase
     .from('flujo_estado_revision')
     .select('revision')
@@ -293,7 +295,7 @@ const convertirImagenes = async (
     if (valor.startsWith('data:image/')) {
       const separador = valor.indexOf(',');
       const metadata = valor.slice(0, separador);
-      const mime = metadata.match(/^data:(image\/(?:jpeg|png|webp|gif));base64$/)?.[1];
+      const mime = metadata.match(/^data:(image\/jpeg);base64$/)?.[1];
       if (!mime || separador < 0) throw new Error('FORMATO_IMAGEN_INVALIDO');
       const bytes = Uint8Array.from(atob(valor.slice(separador + 1)), (character) => character.charCodeAt(0));
       if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('IMAGEN_DEMASIADO_GRANDE');
@@ -345,7 +347,7 @@ Deno.serve(async (request) => {
 
       const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
       const token = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-      const expira = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const expira = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const { error: sessionError } = await supabase.from('flujo_sesiones').insert({
         token_hash: await hashToken(token),
         usuario_id: usuario.usuario_id,
@@ -365,6 +367,11 @@ Deno.serve(async (request) => {
     }
 
     const actor = await autenticar(request);
+    if (action === 'session') {
+      return json({
+        usuario: { id: actor.id, nombre: actor.nombre, rol: actor.rol, activo: true },
+      });
+    }
     if (action === 'changePassword') {
       const usuarioId = String(body.usuarioId || '');
       const contrasena = String(body.contrasena || '');
@@ -383,7 +390,7 @@ Deno.serve(async (request) => {
       return json({ datos: await visibleState(datos, actor), revision });
     }
     if (action === 'save') {
-      const { datos: actual, revision: revisionActual } = await cargarEstado();
+      const { datos: actual, revision: revisionActual, relacional } = await cargarEstado();
       const revision = Number(body.revision);
       if (!Number.isSafeInteger(revision) || revision !== revisionActual) {
         return json({ error: 'FLUJO_REVISION_CONFLICT', message: 'La información cambió en otra sesión. Recarga e inténtalo de nuevo.' }, 409);
@@ -394,10 +401,13 @@ Deno.serve(async (request) => {
         ? candidato
         : fusionarEstadoTrabajador(actual, candidato, actor);
       const { datos, subidas, borrar } = await convertirImagenes(fusionado, actual);
-      const { data: nuevaRevision, error } = await supabase.rpc('flujo_guardar_estado', {
-        p_revision: revision,
-        p_datos: datos,
-      });
+      const { data: nuevaRevision, error } = await supabase.rpc(
+        relacional ? 'flujo_guardar_estado_con_fechas' : 'flujo_guardar_estado',
+        {
+          p_revision: revision,
+          p_datos: datos,
+        },
+      );
       if (error) {
         if (subidas.length) await supabase.storage.from('facturas').remove(subidas);
         const codigo = error.message.includes('FLUJO_REVISION_CONFLICT') ? 'FLUJO_REVISION_CONFLICT' : 'NO_SE_PUDO_GUARDAR';

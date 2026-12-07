@@ -9,6 +9,7 @@ import {
   TextField,
   Autocomplete,
   Button,
+  CircularProgress,
   IconButton,
   Stack,
   Select,
@@ -22,6 +23,7 @@ import {
   X,
   Folder,
   Camera,
+  FileUp,
   Maximize2,
   Trash2,
   Plus,
@@ -39,6 +41,7 @@ import { detectarDuplicadosEntrada } from './movimientoService';
 import type { PosibleDuplicado } from './movimientoService';
 import { obtenerNombreProveedor } from '../proveedores/proveedorService';
 import { ProveedorDialog } from '../proveedores/ProveedorDialog';
+import { convertirArchivoAJpeg } from '../common/imagenes';
 
 type CampoFormulario = 'fecha' | 'proyecto' | 'categoria' | 'monto' | 'tarjeta';
 
@@ -82,8 +85,12 @@ export const ModalMovimiento: React.FC = () => {
   const [duplicadosPendientes, setDuplicadosPendientes] = useState<PosibleDuplicado>({});
   const [errores, setErrores] = useState<Partial<Record<CampoFormulario, string>>>({});
   const [dialogoProveedorAbierto, setDialogoProveedorAbierto] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
+  const [procesandoFoto, setProcesandoFoto] = useState(false);
 
   const inputFotoRef = useRef<HTMLInputElement | null>(null);
+  const inputCamaraRef = useRef<HTMLInputElement | null>(null);
 
   const limpiarError = (campo: CampoFormulario) => {
     setErrores((actuales) => {
@@ -281,28 +288,27 @@ export const ModalMovimiento: React.FC = () => {
     }
   };
 
-  const manejarSubidaFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const manejarSubidaFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = e.target.files?.[0];
+    e.target.value = '';
     if (!archivo) return;
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(archivo.type)) {
-      mostrarToast('Adjunta una imagen JPG, PNG, WebP o GIF.');
-      e.target.value = '';
-      return;
+    if (procesandoFoto) return;
+    setProcesandoFoto(true);
+    try {
+      const resultado = await convertirArchivoAJpeg(archivo);
+      setFotoFactura(resultado.dataUrl);
+      setNombreFotoFactura(resultado.nombre);
+    } catch (error) {
+      console.error('No se pudo procesar la foto de factura:', error);
+      const codigo = error instanceof Error ? error.message : '';
+      mostrarToast(codigo === 'IMAGEN_ORIGINAL_DEMASIADO_GRANDE'
+        ? 'El archivo original debe pesar 20 MB o menos.'
+        : codigo === 'FORMATO_IMAGEN_INVALIDO'
+          ? 'Elige una imagen o un archivo PDF.'
+          : 'No se pudo convertir el archivo a JPG. Prueba con otra foto o PDF.');
+    } finally {
+      setProcesandoFoto(false);
     }
-    if (archivo.size > 10 * 1024 * 1024) {
-      mostrarToast('La imagen debe pesar 10 MB o menos.');
-      e.target.value = '';
-      return;
-    }
-    const lector = new FileReader();
-    lector.onload = (ev) => {
-      const resultado = ev.target?.result;
-      if (typeof resultado === 'string') {
-        setFotoFactura(resultado);
-        setNombreFotoFactura(archivo.name);
-      }
-    };
-    lector.readAsDataURL(archivo);
   };
 
   const intentarCerrarModal = () => {
@@ -313,7 +319,9 @@ export const ModalMovimiento: React.FC = () => {
     cerrarFormulario();
   };
 
-  const guardarEntrada = async () => {
+  const guardarEntrada = async (): Promise<boolean> => {
+    if (guardando) return false;
+    setGuardando(true);
     try {
       const movimientoGuardadoId = await guardarMovimiento({
         id: idEditando || undefined,
@@ -332,6 +340,7 @@ export const ModalMovimiento: React.FC = () => {
       cerrarFormulario();
       mostrarToast(idEditando ? 'Registro actualizado.' : 'Gasto registrado.');
       if (!idEditando) solicitarNavegacionAGasto(movimientoGuardadoId, proyecto);
+      return true;
     } catch (error) {
       const codigo = error instanceof Error ? error.message : '';
       const erroresServicio: Record<string, { campo: CampoFormulario; mensaje: string }> = {
@@ -353,6 +362,9 @@ export const ModalMovimiento: React.FC = () => {
       } else {
         mostrarToast('No se pudo guardar el movimiento. Inténtalo de nuevo.');
       }
+      return false;
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -383,7 +395,6 @@ export const ModalMovimiento: React.FC = () => {
     <>
       <Dialog
         open={modalAbierto}
-        onClose={intentarCerrarModal}
         fullWidth
         maxWidth="xs"
         slotProps={{
@@ -393,11 +404,20 @@ export const ModalMovimiento: React.FC = () => {
               width: '100%',
               borderRadius: 2,
               m: 2,
+              height: { xs: '85vh', sm: 'auto' },
+              maxHeight: { xs: '85vh', sm: 'calc(100% - 64px)' },
+              display: 'flex',
             },
           },
         }}
+        onClose={guardando ? undefined : intentarCerrarModal}
       >
-        <Box component="form" onSubmit={manejarSubmit} noValidate>
+        <Box
+          component="form"
+          onSubmit={manejarSubmit}
+          noValidate
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', flex: 1 }}
+        >
           {/* Cabecera con botón "X" (sin botón Cancelar en el footer) */}
           <DialogTitle
             sx={{
@@ -416,6 +436,7 @@ export const ModalMovimiento: React.FC = () => {
             <IconButton
               size="small"
               onClick={intentarCerrarModal}
+              disabled={guardando}
               aria-label="Cerrar"
               sx={{ color: 'text.secondary', borderRadius: 1 }}
             >
@@ -423,7 +444,7 @@ export const ModalMovimiento: React.FC = () => {
             </IconButton>
           </DialogTitle>
 
-          <DialogContent sx={{ px: 2.75, py: 2.5 }}>
+          <DialogContent sx={{ px: 2.75, py: 2.5, flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }}>
             <Stack spacing={2}>
               {/* 1. Fecha al inicio */}
               <Box id="campo-fecha">
@@ -957,47 +978,49 @@ export const ModalMovimiento: React.FC = () => {
                         <input
                           ref={inputFotoRef}
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          accept="image/*,application/pdf,.pdf"
+                          style={{ display: 'none' }}
+                          onChange={manejarSubidaFoto}
+                        />
+                        <input
+                          ref={inputCamaraRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
                           style={{ display: 'none' }}
                           onChange={manejarSubidaFoto}
                         />
 
                         {!fotoFactura ? (
-                          <Box
-                            onClick={() => inputFotoRef.current?.click()}
-                            sx={{
-                              border: '1.5px dashed',
-                              borderColor: 'divider',
-                              borderRadius: 1.25,
-                              bgcolor: 'background.paper',
-                              p: 1.75,
-                              textAlign: 'center',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              gap: 0.6,
-                              transition: 'all 0.15s',
-                              '&:hover': {
-                                borderColor: 'primary.main',
-                                bgcolor: (theme) =>
-                                  alpha(theme.palette.primary.main, 0.04),
-                              },
-                            }}
-                          >
-                            <Box sx={{ color: 'primary.main', display: 'flex' }}>
-                              <Camera size={22} />
-                            </Box>
-                            <Typography
-                              variant="body2"
-                              sx={{ fontWeight: 600, fontSize: '0.79rem' }}
-                            >
-                              Subir o tomar foto de la factura
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              Se visualizará directamente en el movimiento
-                            </Typography>
-                          </Box>
+                          <Stack direction="row" spacing={1}>
+                            {procesandoFoto ? (
+                              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary', py: 1 }}>
+                                <CircularProgress size={18} />
+                                <Typography variant="body2">Convirtiendo a JPG...</Typography>
+                              </Stack>
+                            ) : (
+                              <>
+                                <Button
+                                  fullWidth
+                                  variant="outlined"
+                                  startIcon={<Camera size={18} />}
+                                  onClick={() => inputCamaraRef.current?.click()}
+                                  sx={{ minWidth: 0, py: 1.1 }}
+                                >
+                                  Tomar foto
+                                </Button>
+                                <Button
+                                  fullWidth
+                                  variant="outlined"
+                                  startIcon={<FileUp size={18} />}
+                                  onClick={() => inputFotoRef.current?.click()}
+                                  sx={{ minWidth: 0, py: 1.1 }}
+                                >
+                                  Subir archivo
+                                </Button>
+                              </>
+                            )}
+                          </Stack>
                         ) : (
                           <Paper
                             elevation={0}
@@ -1134,6 +1157,7 @@ export const ModalMovimiento: React.FC = () => {
                 color="error"
                 variant="outlined"
                 onClick={() => setConfirmarEliminarAbierto(true)}
+                disabled={guardando || eliminando}
                 sx={{
                   mr: 'auto',
                   bgcolor: (theme) => alpha(theme.palette.error.main, 0.08),
@@ -1145,15 +1169,15 @@ export const ModalMovimiento: React.FC = () => {
             )}
 
             {hayCambios && (
-              <Button type="submit" variant="contained" color="primary">
-                Guardar
+              <Button type="submit" variant="contained" color="primary" disabled={guardando || procesandoFoto}>
+                {guardando ? <CircularProgress size={20} color="inherit" /> : 'Guardar'}
               </Button>
             )}
           </DialogActions>
         </Box>
       </Dialog>
 
-      <Dialog open={confirmarDuplicadosAbierto} onClose={() => setConfirmarDuplicadosAbierto(false)} maxWidth="xs" fullWidth>
+      <Dialog open={confirmarDuplicadosAbierto} onClose={guardando ? undefined : () => setConfirmarDuplicadosAbierto(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>
           {duplicadosPendientes.factura && duplicadosPendientes.gasto
             ? 'Posible gasto y factura duplicados'
@@ -1176,11 +1200,12 @@ export const ModalMovimiento: React.FC = () => {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button color="inherit" onClick={() => setConfirmarDuplicadosAbierto(false)}>Volver</Button>
+          <Button color="inherit" onClick={() => setConfirmarDuplicadosAbierto(false)} disabled={guardando}>Volver</Button>
           <Button variant="contained" onClick={async () => {
-            setConfirmarDuplicadosAbierto(false);
-            await guardarEntrada();
-          }}>Sí, guardar</Button>
+            if (await guardarEntrada()) setConfirmarDuplicadosAbierto(false);
+          }} disabled={guardando}>
+            {guardando ? <CircularProgress size={20} color="inherit" /> : 'Sí, guardar'}
+          </Button>
         </DialogActions>
       </Dialog>
 
@@ -1219,7 +1244,7 @@ export const ModalMovimiento: React.FC = () => {
       {/* Diálogo de confirmación para borrado lógico */}
       <Dialog
         open={confirmarEliminarAbierto}
-        onClose={() => setConfirmarEliminarAbierto(false)}
+        onClose={eliminando ? undefined : () => setConfirmarEliminarAbierto(false)}
         maxWidth="xs"
         fullWidth
       >
@@ -1232,22 +1257,30 @@ export const ModalMovimiento: React.FC = () => {
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 2.5, pb: 2 }}>
-          <Button onClick={() => setConfirmarEliminarAbierto(false)} color="inherit">
+          <Button onClick={() => setConfirmarEliminarAbierto(false)} color="inherit" disabled={eliminando}>
             Volver
           </Button>
           <Button
             variant="contained"
             color="error"
+            disabled={eliminando}
             onClick={async () => {
-              setConfirmarEliminarAbierto(false);
-              if (idEditando) {
+              if (!idEditando || eliminando) return;
+              setEliminando(true);
+              try {
                 await eliminarMovimiento(idEditando);
+                setConfirmarEliminarAbierto(false);
                 cerrarFormulario();
                 mostrarToast('Registro eliminado.');
+              } catch (error) {
+                console.error('No se pudo eliminar el movimiento:', error);
+                mostrarToast('No se pudo eliminar el registro. Inténtalo nuevamente.');
+              } finally {
+                setEliminando(false);
               }
             }}
           >
-            Eliminar
+            {eliminando ? <CircularProgress size={20} color="inherit" /> : 'Eliminar'}
           </Button>
         </DialogActions>
       </Dialog>

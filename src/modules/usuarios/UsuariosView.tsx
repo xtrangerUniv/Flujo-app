@@ -3,6 +3,7 @@ import {
   Avatar,
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -44,6 +45,8 @@ const DialogoUsuario: React.FC<DialogoUsuarioProps> = ({ usuario, tarjetas: tarj
   const [tarjetas, setTarjetas] = useState<DraftTarjeta[]>(tarjetasIniciales.length ? tarjetasIniciales : [{ nombre: '' }]);
   const [confirmarSalir, setConfirmarSalir] = useState(false);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
   const inicial = JSON.stringify({ nombre: usuario?.nombre || '', rol: usuario?.rol || 'worker', tarjetas: tarjetasIniciales });
   const actual = JSON.stringify({ nombre, rol, tarjetas });
   const cambios = actual !== inicial;
@@ -55,6 +58,8 @@ const DialogoUsuario: React.FC<DialogoUsuarioProps> = ({ usuario, tarjetas: tarj
 
   const guardar = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (guardando) return;
+    setGuardando(true);
     try {
       if (usuario) {
         await guardarUsuario({ id: usuario.id, nombre, rol, tarjetas: tarjetas.map((tarjeta, index) => ({
@@ -80,11 +85,14 @@ const DialogoUsuario: React.FC<DialogoUsuarioProps> = ({ usuario, tarjetas: tarj
         ULTIMA_GERENCIA: 'Debe quedar al menos un usuario de gerencia.',
       };
       mostrarToast(mensajes[codigo] || 'No se pudo guardar el usuario.');
+    } finally {
+      setGuardando(false);
     }
   };
 
   const eliminar = async () => {
-    if (!usuario) return;
+    if (!usuario || eliminando) return;
+    setEliminando(true);
     try {
       await eliminarUsuario(usuario.id, rolActual);
       mostrarToast('Usuario eliminado.');
@@ -93,16 +101,18 @@ const DialogoUsuario: React.FC<DialogoUsuarioProps> = ({ usuario, tarjetas: tarj
       mostrarToast(error instanceof Error && error.message === 'ULTIMA_GERENCIA'
         ? 'Debe quedar al menos un usuario de gerencia.'
         : 'No se pudo eliminar el usuario.');
+    } finally {
+      setEliminando(false);
     }
   };
 
   return (
     <>
-      <Dialog open onClose={cerrar} fullWidth maxWidth="xs">
+      <Dialog open onClose={guardando ? undefined : cerrar} fullWidth maxWidth="xs">
         <form onSubmit={guardar}>
           <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700 }}>
             {usuario ? 'Editar usuario' : 'Nuevo usuario'}
-            <IconButton aria-label="Cerrar" onClick={cerrar} size="small"><X size={19} /></IconButton>
+            <IconButton aria-label="Cerrar" onClick={cerrar} size="small" disabled={guardando}><X size={19} /></IconButton>
           </DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
@@ -135,9 +145,9 @@ const DialogoUsuario: React.FC<DialogoUsuarioProps> = ({ usuario, tarjetas: tarj
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
-            {usuario && <Button color="error" startIcon={<Trash2 size={16} />} onClick={() => setConfirmarEliminar(true)} sx={{ mr: 'auto' }}>Eliminar</Button>}
-            <Button color="inherit" onClick={cerrar}>Cancelar</Button>
-            {cambios && <Button type="submit" variant="contained">Guardar</Button>}
+            {usuario && <Button color="error" startIcon={eliminando ? <CircularProgress size={16} color="inherit" /> : <Trash2 size={16} />} onClick={() => setConfirmarEliminar(true)} sx={{ mr: 'auto' }} disabled={guardando || eliminando}>Eliminar</Button>}
+            <Button color="inherit" onClick={cerrar} disabled={guardando}>Cancelar</Button>
+            {cambios && <Button type="submit" variant="contained" disabled={guardando}>{guardando ? <CircularProgress size={20} color="inherit" /> : 'Guardar'}</Button>}
           </DialogActions>
         </form>
       </Dialog>
@@ -151,12 +161,12 @@ const DialogoUsuario: React.FC<DialogoUsuarioProps> = ({ usuario, tarjetas: tarj
         </DialogActions>
       </Dialog>
 
-      <Dialog open={confirmarEliminar} onClose={() => setConfirmarEliminar(false)} maxWidth="xs" fullWidth>
+      <Dialog open={confirmarEliminar} onClose={eliminando ? undefined : () => setConfirmarEliminar(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 700 }}>Eliminar usuario</DialogTitle>
         <DialogContent><Typography variant="body2" color="text.secondary">Su historial se conservará y ya no podrá iniciar sesión.</Typography></DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button color="inherit" onClick={() => setConfirmarEliminar(false)}>Cancelar</Button>
-          <Button color="error" variant="contained" onClick={eliminar}>Eliminar</Button>
+          <Button color="inherit" onClick={() => setConfirmarEliminar(false)} disabled={eliminando}>Cancelar</Button>
+          <Button color="error" variant="contained" onClick={eliminar} disabled={eliminando}>{eliminando ? <CircularProgress size={20} color="inherit" /> : 'Eliminar'}</Button>
         </DialogActions>
       </Dialog>
     </>

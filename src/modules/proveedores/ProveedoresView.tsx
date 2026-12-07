@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Box,
-  Button,
   Chip,
+  CircularProgress,
+  IconButton,
   InputAdornment,
   Paper,
   Stack,
@@ -10,10 +11,13 @@ import {
   Tabs,
   TextField,
   Typography,
+  Tooltip,
 } from '@mui/material';
-import { Building2, Plus, Search } from 'lucide-react';
+import { Building2, FileSpreadsheet, Plus, Search } from 'lucide-react';
+import { useConfigStore } from '../common/configStore';
 import { useMovimientosStore } from '../movimientos/movimientoStore';
 import type { ProveedorDB } from '../common/flujoDb';
+import { useUi } from '../common/useUi';
 import { ProveedorDialog } from './ProveedorDialog';
 import {
   obtenerDatosPendientesProveedor,
@@ -21,7 +25,7 @@ import {
   ordenarProveedoresPorCreacion,
 } from './proveedorService';
 
-type FiltroProveedor = 'all' | 'pending' | 'complete';
+type FiltroProveedor = 'all' | 'pending';
 
 const fechaCreacionTexto = (fecha?: string): string | null => {
   if (!fecha) return null;
@@ -32,19 +36,22 @@ const fechaCreacionTexto = (fecha?: string): string | null => {
 
 export const ProveedoresView: React.FC = () => {
   const proveedores = useMovimientosStore((state) => state.proveedores);
+  const importarProveedores = useMovimientosStore((state) => state.importarProveedores);
+  const rolActual = useConfigStore((state) => state.rolActual);
+  const { mostrarToast } = useUi();
   const [filtro, setFiltro] = useState<FiltroProveedor>('all');
   const [busqueda, setBusqueda] = useState('');
   const [proveedorEditando, setProveedorEditando] = useState<ProveedorDB | null>(null);
   const [crearAbierto, setCrearAbierto] = useState(false);
+  const [importando, setImportando] = useState(false);
+  const archivoExcelRef = useRef<HTMLInputElement | null>(null);
 
   const ordenados = useMemo(() => ordenarProveedoresPorCreacion(proveedores), [proveedores]);
   const pendientes = ordenados.filter((proveedor) => obtenerDatosPendientesProveedor(proveedor).length > 0);
   const consulta = busqueda.trim().toLocaleLowerCase('es-EC');
   const visibles = ordenados.filter((proveedor) => {
     const camposPendientes = obtenerDatosPendientesProveedor(proveedor);
-    const coincideEstado = filtro === 'all' ||
-      (filtro === 'pending' && camposPendientes.length > 0) ||
-      (filtro === 'complete' && camposPendientes.length === 0);
+    const coincideEstado = filtro === 'all' || (filtro === 'pending' && camposPendientes.length > 0);
     const texto = [proveedor.nombreComercial, proveedor.razonSocial, proveedor.ruc]
       .filter(Boolean)
       .join(' ')
@@ -52,47 +59,94 @@ export const ProveedoresView: React.FC = () => {
     return coincideEstado && (!consulta || texto.includes(consulta));
   });
 
-  return (
-    <Stack spacing={1.5}>
-      <Paper elevation={0} sx={{ px: 2, py: 1.25 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}>
-          <Typography variant="h6" sx={{ fontWeight: 700 }}>Proveedores</Typography>
-          <Button
-            variant="contained"
-            startIcon={<Plus size={17} />}
-            onClick={() => setCrearAbierto(true)}
-            sx={{ flexShrink: 0 }}
-          >
-            Agregar proveedores
-          </Button>
-        </Stack>
-      </Paper>
+  const manejarImportacionExcel = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = event.target.files?.[0];
+    event.target.value = '';
+    if (!archivo) return;
+    setImportando(true);
+    try {
+      const { leerProveedoresExcel } = await import('./proveedorImportService');
+      const lectura = await leerProveedoresExcel(archivo);
+      if (!lectura.proveedores.length) {
+        mostrarToast('No se encontraron proveedores válidos en el Excel.');
+        return;
+      }
+      const resultado = await importarProveedores(lectura.proveedores, rolActual);
+      mostrarToast(
+        `Proveedores importados: ${resultado.creados}. Duplicados omitidos: ${resultado.duplicados}. Filas inválidas: ${lectura.filasInvalidas}.`
+      );
+    } catch (error) {
+      console.error('No se pudieron importar los proveedores:', error);
+      const codigo = error instanceof Error ? error.message : '';
+      mostrarToast(codigo.startsWith('EXCEL_')
+        ? 'No se pudo leer el Excel. Revisa que tenga encabezados y formato .xlsx.'
+        : 'No se pudieron importar los proveedores. Inténtalo nuevamente.');
+    } finally {
+      setImportando(false);
+    }
+  };
 
-      <Paper elevation={0} sx={{ p: 0.75 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-          <Tabs
-            value={filtro}
-            onChange={(_, value: FiltroProveedor) => setFiltro(value)}
-            variant="scrollable"
-            scrollButtons="auto"
-            sx={{ minHeight: 40, flex: 1, '& .MuiTab-root': { minHeight: 40, fontWeight: 600, fontSize: '0.82rem' } }}
-          >
-            <Tab value="all" label={`Todos (${proveedores.length})`} />
-            <Tab value="pending" label={`Por completar (${pendientes.length})`} />
-            <Tab value="complete" label={`Completos (${proveedores.length - pendientes.length})`} />
-          </Tabs>
-          <TextField
-            size="small"
-            value={busqueda}
-            onChange={(event) => setBusqueda(event.target.value)}
-            placeholder="Buscar proveedor"
-            sx={{ minWidth: { sm: 220 }, mr: 0.5 }}
-            slotProps={{
-              input: {
-                startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment>,
-              },
-            }}
-          />
+  return (
+    <Stack spacing={1}>
+      <Paper elevation={0} sx={{ px: 1.5, py: 1.25 }}>
+        <input
+          ref={archivoExcelRef}
+          type="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          onChange={manejarImportacionExcel}
+          hidden
+        />
+        <Stack spacing={1}>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Proveedores</Typography>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+            <Tabs
+              value={filtro}
+              onChange={(_, value: FiltroProveedor) => setFiltro(value)}
+              variant="scrollable"
+              scrollButtons="auto"
+              sx={{ minHeight: 40, flex: 1, '& .MuiTab-root': { minHeight: 40, fontWeight: 600, fontSize: '0.82rem' } }}
+            >
+              <Tab value="all" label={`Todos (${proveedores.length})`} />
+              <Tab value="pending" label={`Por completar (${pendientes.length})`} />
+            </Tabs>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flex: { sm: '0 0 auto' } }}>
+              <TextField
+                size="small"
+                value={busqueda}
+                onChange={(event) => setBusqueda(event.target.value)}
+                placeholder="Buscar proveedor"
+                sx={{ flex: 1, minWidth: 0, width: { sm: 220 }, mr: 0.5 }}
+                slotProps={{
+                  input: {
+                    startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment>,
+                  },
+                }}
+              />
+              <Tooltip title="Importar .xlsx: RUC, Nombre comercial y Razón social">
+                <span>
+                  <IconButton
+                    aria-label="Importar proveedores desde Excel"
+                    color="primary"
+                    onClick={() => archivoExcelRef.current?.click()}
+                    disabled={importando}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {importando ? <CircularProgress size={19} color="inherit" /> : <FileSpreadsheet size={19} />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Agregar proveedor">
+                <IconButton
+                  aria-label="Agregar proveedor"
+                  color="primary"
+                  onClick={() => setCrearAbierto(true)}
+                  sx={{ flexShrink: 0, border: 1, borderColor: 'divider', borderRadius: 1.25 }}
+                >
+                  <Plus size={19} />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+          </Stack>
         </Stack>
       </Paper>
 

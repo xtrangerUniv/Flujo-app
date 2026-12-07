@@ -7,11 +7,13 @@ import type {
 import {
   cargarDatosInicialesRepositorio,
   eliminarMovimientoRepositorio,
+  importarProveedoresRepositorio,
   registrarOActualizarMovimientoRepositorio,
   guardarProveedorRepositorio,
   transferirEntreTarjetasRepositorio,
 } from './movimientoRepository';
 import type { DatosEntradaMovimiento, DatosEntradaProveedor } from './movimientoService';
+import type { ProveedorExcel } from '../proveedores/proveedorImportService';
 import type { RolUsuario } from '../common/roles';
 
 interface EstadoFlujoStore {
@@ -28,6 +30,7 @@ interface EstadoFlujoStore {
   ) => Promise<string>;
   eliminarMovimiento: (id: string) => Promise<void>;
   guardarProveedor: (entrada: DatosEntradaProveedor) => Promise<void>;
+  importarProveedores: (entradas: ProveedorExcel[], rol: RolUsuario) => Promise<{ creados: number; duplicados: number }>;
   registrarTransferencia: (entrada: { monto: number; tarjetaOrigenId: string; tarjetaDestinoId: string; usuarioActualId: string }) => Promise<void>;
 }
 
@@ -73,6 +76,12 @@ export const useMovimientosStore = create<EstadoFlujoStore>((set, get) => ({
   guardarProveedor: async (entrada) => {
     const nuevoSnapshot = await guardarProveedorRepositorio(entrada);
     set({ proveedores: nuevoSnapshot.proveedores });
+  },
+
+  importarProveedores: async (entradas, rol) => {
+    const resultado = await importarProveedoresRepositorio(entradas, rol);
+    set({ proveedores: resultado.snapshot.proveedores });
+    return { creados: resultado.creados, duplicados: resultado.duplicados };
   },
 
   registrarTransferencia: async (entrada) => {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -42,6 +43,7 @@ export const ProveedorDialog: React.FC<Props> = ({ proveedor, onClose, onSaved }
 
   const guardar = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (guardando) return;
     if (![nombreComercial, ruc, razonSocial].some((valor) => valor.trim())) {
       setErrorVacio(true);
       setErrorGeneral('Ingresa al menos un dato para guardar el proveedor.');
@@ -77,11 +79,11 @@ export const ProveedorDialog: React.FC<Props> = ({ proveedor, onClose, onSaved }
   };
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={guardando ? undefined : onClose} fullWidth maxWidth="xs">
       <form onSubmit={guardar} noValidate>
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700 }}>
           {proveedor ? 'Completar proveedor' : 'Nuevo proveedor'}
-          <IconButton aria-label="Cerrar" onClick={onClose} size="small"><X size={19} /></IconButton>
+          <IconButton aria-label="Cerrar" onClick={onClose} size="small" disabled={guardando}><X size={19} /></IconButton>
         </DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ pt: 1 }}>
@@ -117,9 +119,9 @@ export const ProveedorDialog: React.FC<Props> = ({ proveedor, onClose, onSaved }
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button color="inherit" onClick={onClose}>Cancelar</Button>
+          <Button color="inherit" onClick={onClose} disabled={guardando}>Cancelar</Button>
           <Button type="submit" variant="contained" disabled={guardando}>
-            {proveedor ? 'Guardar cambios' : 'Agregar proveedor'}
+            {guardando ? <CircularProgress size={20} color="inherit" /> : proveedor ? 'Guardar cambios' : 'Agregar proveedor'}
           </Button>
         </DialogActions>
       </form>

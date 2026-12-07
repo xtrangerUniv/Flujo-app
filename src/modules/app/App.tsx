@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { Plus, ArrowUpRight } from 'lucide-react';
 import { useConfigStore } from '../common/configStore';
+import { dbRestaurarSesion } from '../common/flujoDb';
 import { useMovimientosStore } from '../movimientos/movimientoStore';
 import { useProyectosStore } from '../proyectos/proyectoStore';
 import { useUsuariosStore } from '../usuarios/usuarioStore';
@@ -36,6 +37,7 @@ function App() {
   const usuarioActualId = useConfigStore((state) => state.usuarioActualId);
   const autenticado = useConfigStore((state) => state.autenticado);
   const cerrarSesion = useConfigStore((state) => state.cerrarSesion);
+  const iniciarSesion = useConfigStore((state) => state.iniciarSesion);
   const {
     cargando, setCargando, tema, vistaActual, cambiarVista, mensajeToast, ocultarToast,
     abrirModalMovimiento, solicitudNavegacionGasto, limpiarSolicitudNavegacion,
@@ -45,12 +47,32 @@ function App() {
   const [destinatarioTransferenciaId, setDestinatarioTransferenciaId] = useState('');
   const [errorCarga, setErrorCarga] = useState(false);
   const [intentoCarga, setIntentoCarga] = useState(0);
+  const [sesionInicializada, setSesionInicializada] = useState(false);
 
   const inicializarDatos = useMovimientosStore((state) => state.inicializarDatos);
   const inicializarProyectos = useProyectosStore((state) => state.inicializar);
   const inicializarUsuarios = useUsuariosStore((state) => state.inicializar);
   const tarjetas = useUsuariosStore((state) => state.tarjetas);
   const { mostrarToast } = useUi();
+
+  useEffect(() => {
+    let vigente = true;
+    dbRestaurarSesion()
+      .then((usuario) => {
+        if (vigente && usuario) {
+          setCargando(true);
+          iniciarSesion(usuario);
+          cambiarVista(usuario.rol === 'manager' ? 'SALDOS_EQUIPO' : 'GASTOS');
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('No se pudo restaurar la sesión guardada:', error);
+      })
+      .finally(() => {
+        if (vigente) setSesionInicializada(true);
+      });
+    return () => { vigente = false; };
+  }, [iniciarSesion, cambiarVista, setCargando]);
 
   const abrirTransferenciaAUsuario = (usuarioId: string) => {
     if (usuarioId === usuarioActualId) {
@@ -106,7 +128,7 @@ function App() {
     <ThemeProvider theme={tema}>
       <CssBaseline />
 
-      {cargando ? (
+      {cargando || !sesionInicializada ? (
         <Box
           sx={{
             minHeight: '100vh',
@@ -178,9 +200,9 @@ function App() {
                 color="success"
                 aria-label="Enviar dinero"
                 onClick={() => { setDestinatarioTransferenciaId(''); setTransferenciaAbierta(true); }}
-                sx={{ position: 'fixed', bottom: 88, right: 24, width: 52, height: 52, boxShadow: 3 }}
+                sx={{ position: 'fixed', bottom: 96, right: { xs: 20, sm: 24 }, width: 66, height: 66, boxShadow: 3 }}
               >
-                <ArrowUpRight size={22} strokeWidth={2.3} />
+                <ArrowUpRight size={28} strokeWidth={2.3} />
               </Fab>
               <Fab
                 color="primary"
@@ -188,14 +210,14 @@ function App() {
                 onClick={() => abrirModalMovimiento()}
                 sx={{
                   position: 'fixed',
-                  bottom: 24,
-                  right: 24,
-                  width: 54,
-                  height: 54,
+                  bottom: 18,
+                  right: { xs: 20, sm: 24 },
+                  width: 66,
+                  height: 66,
                   boxShadow: 4,
                 }}
               >
-                <Plus size={24} strokeWidth={2.4} />
+                <Plus size={28} strokeWidth={2.4} />
               </Fab>
             </>
           )}
