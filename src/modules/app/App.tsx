@@ -104,8 +104,16 @@ function App() {
       return () => { vigente = false; };
     }
 
+    setCargando(true);
     Promise.all([inicializarDatos(), inicializarProyectos(), inicializarUsuarios()])
       .catch((error: unknown) => {
+        if (error instanceof Error && ['SESION_INVALIDA', 'SESION_REQUERIDA'].includes(error.message)) {
+          if (vigente) {
+            setErrorCarga(false);
+            cerrarSesion();
+          }
+          return;
+        }
         console.error('No se pudieron cargar los datos de Supabase:', error);
         if (vigente) setErrorCarga(true);
       })
@@ -113,7 +121,7 @@ function App() {
         if (vigente) setCargando(false);
       });
     return () => { vigente = false; };
-  }, [autenticado, intentoCarga, inicializarDatos, inicializarProyectos, inicializarUsuarios, setCargando]);
+  }, [autenticado, intentoCarga, inicializarDatos, inicializarProyectos, inicializarUsuarios, setCargando, cerrarSesion]);
 
   useEffect(() => {
     if (!solicitudNavegacionGasto) return;

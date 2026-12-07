@@ -6,6 +6,7 @@ import {
   IconButton,
   InputAdornment,
   Paper,
+  Snackbar,
   Stack,
   Tab,
   Tabs,
@@ -44,6 +45,7 @@ export const ProveedoresView: React.FC = () => {
   const [proveedorEditando, setProveedorEditando] = useState<ProveedorDB | null>(null);
   const [crearAbierto, setCrearAbierto] = useState(false);
   const [importando, setImportando] = useState(false);
+  const [guiaImportacionAbierta, setGuiaImportacionAbierta] = useState(false);
   const archivoExcelRef = useRef<HTMLInputElement | null>(null);
 
   const ordenados = useMemo(() => ordenarProveedoresPorCreacion(proveedores), [proveedores]);
@@ -63,27 +65,37 @@ export const ProveedoresView: React.FC = () => {
     const archivo = event.target.files?.[0];
     event.target.value = '';
     if (!archivo) return;
+    setGuiaImportacionAbierta(true);
     setImportando(true);
     try {
       const { leerProveedoresExcel } = await import('./proveedorImportService');
       const lectura = await leerProveedoresExcel(archivo);
       if (!lectura.proveedores.length) {
+        setGuiaImportacionAbierta(false);
         mostrarToast('No se encontraron proveedores válidos en el Excel.');
         return;
       }
       const resultado = await importarProveedores(lectura.proveedores, rolActual);
+      setGuiaImportacionAbierta(false);
       mostrarToast(
         `Proveedores importados: ${resultado.creados}. Duplicados omitidos: ${resultado.duplicados}. Filas inválidas: ${lectura.filasInvalidas}.`
       );
     } catch (error) {
+      setGuiaImportacionAbierta(false);
       console.error('No se pudieron importar los proveedores:', error);
       const codigo = error instanceof Error ? error.message : '';
       mostrarToast(codigo.startsWith('EXCEL_')
         ? 'No se pudo leer el Excel. Revisa que tenga encabezados y formato .xlsx.'
         : 'No se pudieron importar los proveedores. Inténtalo nuevamente.');
     } finally {
+      setGuiaImportacionAbierta(false);
       setImportando(false);
     }
+  };
+
+  const abrirImportacionExcel = () => {
+    setGuiaImportacionAbierta(true);
+    archivoExcelRef.current?.click();
   };
 
   return (
@@ -127,7 +139,7 @@ export const ProveedoresView: React.FC = () => {
                   <IconButton
                     aria-label="Importar proveedores desde Excel"
                     color="primary"
-                    onClick={() => archivoExcelRef.current?.click()}
+                    onClick={abrirImportacionExcel}
                     disabled={importando}
                     sx={{ flexShrink: 0 }}
                   >
@@ -214,6 +226,13 @@ export const ProveedoresView: React.FC = () => {
           }}
         />
       )}
+      <Snackbar
+        open={guiaImportacionAbierta}
+        autoHideDuration={10000}
+        onClose={() => setGuiaImportacionAbierta(false)}
+        message="Ingrese los proveedores en este orden: RUC, Nombre comercial, Razón social. La primera fila debe contener los encabezados."
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
     </Stack>
   );
 };

@@ -54,18 +54,17 @@ export const useMovimientosStore = create<EstadoFlujoStore>((set, get) => ({
       ? estado.movimientos.find((m) => m.id === entrada.id)
       : undefined;
 
-    const nuevoSnapshot = await registrarOActualizarMovimientoRepositorio(entrada, {
+    const resultado = await registrarOActualizarMovimientoRepositorio(entrada, {
       rol,
       trabajadorActual,
       categorias: estado.categorias,
       movimientoExistente: existente,
     });
-    set({ movimientos: nuevoSnapshot.movimientos, proveedores: nuevoSnapshot.proveedores });
-    const movimientoGuardado = entrada.id
-      ? nuevoSnapshot.movimientos.find((movimiento) => movimiento.id === entrada.id)
-      : nuevoSnapshot.movimientos[0];
-    if (!movimientoGuardado) throw new Error('MOVIMIENTO_NO_GUARDADO');
-    return movimientoGuardado.id;
+    set({
+      movimientos: resultado.snapshot.movimientos,
+      proveedores: resultado.snapshot.proveedores,
+    });
+    return resultado.movimientoId;
   },
 
   eliminarMovimiento: async (id) => {

@@ -12,6 +12,14 @@ const obtenerConfiguracion = () => {
 };
 
 const CLAVE_TOKEN_SESION = 'flujo_skc_token_sesion';
+const CLAVE_USUARIO_SESION = 'flujo_skc_usuario_sesion';
+
+export interface UsuarioSesionGuardada {
+  id: string;
+  nombre: string;
+  rol: 'worker' | 'manager';
+  activo: boolean;
+}
 
 const leerTokenSesion = (): string => {
   try {
@@ -44,14 +52,57 @@ export const limpiarTokenSesion = (): void => {
 
 export const hayTokenSesion = (): boolean => Boolean(tokenSesion);
 
+export const obtenerTokenSesion = (): string => tokenSesion;
+
+export const guardarUsuarioSesion = (usuario: UsuarioSesionGuardada): void => {
+  try {
+    localStorage.setItem(CLAVE_USUARIO_SESION, JSON.stringify({
+      id: usuario.id,
+      nombre: usuario.nombre,
+      rol: usuario.rol,
+      activo: usuario.activo,
+    }));
+  } catch (error) {
+    console.error('No se pudo guardar el usuario de la sesión:', error);
+  }
+};
+
+export const obtenerUsuarioSesion = (): UsuarioSesionGuardada | null => {
+  try {
+    const valor = localStorage.getItem(CLAVE_USUARIO_SESION);
+    if (!valor) return null;
+    const usuario = JSON.parse(valor) as Partial<UsuarioSesionGuardada>;
+    if (
+      typeof usuario.id !== 'string' ||
+      typeof usuario.nombre !== 'string' ||
+      (usuario.rol !== 'worker' && usuario.rol !== 'manager') ||
+      usuario.activo !== true
+    ) return null;
+    return usuario as UsuarioSesionGuardada;
+  } catch (error) {
+    console.error('No se pudo leer el usuario de la sesión:', error);
+    return null;
+  }
+};
+
+export const limpiarUsuarioSesion = (): void => {
+  try {
+    localStorage.removeItem(CLAVE_USUARIO_SESION);
+  } catch (error) {
+    console.error('No se pudo borrar el usuario de la sesión:', error);
+  }
+};
+
 export const llamarFuncionSupabase = async <T extends RespuestaFuncion>(
   action: string,
   datos: Record<string, unknown> = {},
   usarSesion = true,
+  tokenSesionForzado?: string,
 ): Promise<T> => {
   const { url, publishableKey } = obtenerConfiguracion();
-  const authorization = usarSesion && tokenSesion
-    ? `Bearer ${tokenSesion}`
+  const token = tokenSesionForzado ?? tokenSesion;
+  const authorization = usarSesion && token
+    ? `Bearer ${token}`
     : `Bearer ${publishableKey}`;
   const response = await fetch(`${url}/functions/v1/flujo-db`, {
     method: 'POST',

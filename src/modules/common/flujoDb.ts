@@ -1,4 +1,13 @@
-import { hayTokenSesion, llamarFuncionSupabase, limpiarTokenSesion, establecerTokenSesion } from './supabaseGateway';
+import {
+  hayTokenSesion,
+  llamarFuncionSupabase,
+  limpiarTokenSesion,
+  limpiarUsuarioSesion,
+  obtenerTokenSesion,
+  obtenerUsuarioSesion,
+  guardarUsuarioSesion,
+  establecerTokenSesion,
+} from './supabaseGateway';
 
 export type TipoMovimiento = 'expense' | 'income' | 'transfer';
 export type EstadoDocumento = 'none' | 'done';
@@ -140,13 +149,24 @@ export const dbIniciarSesion = async (nombre: string, contrasena: string): Promi
 };
 
 export const dbRestaurarSesion = async (): Promise<UsuarioDB | null> => {
-  if (!hayTokenSesion()) return null;
+  if (!hayTokenSesion()) {
+    limpiarUsuarioSesion();
+    return null;
+  }
+  const usuarioGuardado = obtenerUsuarioSesion();
+  if (usuarioGuardado) return usuarioGuardado;
+
   try {
     const respuesta = await llamarFuncionSupabase<{ usuario: UsuarioDB }>('session');
+    guardarUsuarioSesion(respuesta.usuario);
     return respuesta.usuario;
   } catch (error) {
-    if (error instanceof Error && error.message === 'SESION_INVALIDA') {
+    if (
+      error instanceof Error &&
+      ['SESION_INVALIDA', 'SESION_REQUERIDA', 'ACCION_NO_RECONOCIDA'].includes(error.message)
+    ) {
       limpiarTokenSesion();
+      limpiarUsuarioSesion();
       return null;
     }
     throw error;
@@ -154,10 +174,15 @@ export const dbRestaurarSesion = async (): Promise<UsuarioDB | null> => {
 };
 
 export const dbCerrarSesion = async (): Promise<void> => {
+  const token = obtenerTokenSesion();
+  limpiarTokenSesion();
+  limpiarUsuarioSesion();
+  if (!token) return;
   try {
-    await llamarFuncionSupabase('logout');
+    await llamarFuncionSupabase('logout', {}, true, token);
   } finally {
     limpiarTokenSesion();
+    limpiarUsuarioSesion();
   }
 };
 

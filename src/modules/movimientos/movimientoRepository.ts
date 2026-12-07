@@ -26,7 +26,7 @@ export const registrarOActualizarMovimientoRepositorio = async (
     categorias: BaseDatosEsquema['categorias'];
     movimientoExistente?: MovimientoDB;
   }
-): Promise<BaseDatosEsquema> => {
+): Promise<{ snapshot: BaseDatosEsquema; movimientoId: string }> => {
   const snapshot = await dbObtenerSnapshot();
   const movimiento = validarEntradaMovimiento(entrada, {
     ...contexto,
@@ -34,8 +34,8 @@ export const registrarOActualizarMovimientoRepositorio = async (
     tarjetas: snapshot.tarjetas,
     usuarios: snapshot.usuarios,
   });
-  await dbGuardarMovimiento(movimiento);
-  return dbObtenerSnapshot();
+  const guardado = await dbGuardarMovimiento(movimiento);
+  return { snapshot: await dbObtenerSnapshot(), movimientoId: guardado.id };
 };
 
 export const transferirEntreTarjetasRepositorio = async (entrada: {

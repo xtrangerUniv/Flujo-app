@@ -12,6 +12,7 @@ import {
   MenuItem,
   Paper,
   Select,
+  Snackbar,
   Stack,
   TextField,
   Tooltip,
@@ -214,33 +215,44 @@ export const ProyectosView: React.FC = () => {
   const [proyectoSeleccionado, setProyectoSeleccionado] = useState<ProyectoDB | null>(null);
   const [crearAbierto, setCrearAbierto] = useState(false);
   const [importando, setImportando] = useState(false);
+  const [guiaImportacionAbierta, setGuiaImportacionAbierta] = useState(false);
   const archivoExcelRef = useRef<HTMLInputElement | null>(null);
 
   const manejarImportacionExcel = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = event.target.files?.[0];
     event.target.value = '';
     if (!archivo) return;
+    setGuiaImportacionAbierta(true);
     setImportando(true);
     try {
       const { leerProyectosExcel } = await import('./proyectoImportService');
       const lectura = await leerProyectosExcel(archivo);
       if (!lectura.proyectos.length) {
+        setGuiaImportacionAbierta(false);
         mostrarToast('No se encontraron proyectos válidos en el Excel.');
         return;
       }
       const resultado = await importarProyectos(lectura.proyectos, rolActual);
+      setGuiaImportacionAbierta(false);
       mostrarToast(
         `Proyectos importados: ${resultado.creados}. Duplicados omitidos: ${resultado.duplicados}. Filas inválidas: ${lectura.filasInvalidas}.`
       );
     } catch (error) {
+      setGuiaImportacionAbierta(false);
       console.error('No se pudieron importar los proyectos:', error);
       const codigo = error instanceof Error ? error.message : '';
       mostrarToast(codigo.startsWith('EXCEL_')
         ? 'No se pudo leer el Excel. Revisa que tenga encabezados y formato .xlsx.'
         : 'No se pudieron importar los proyectos. Inténtalo nuevamente.');
     } finally {
+      setGuiaImportacionAbierta(false);
       setImportando(false);
     }
+  };
+
+  const abrirImportacionExcel = () => {
+    setGuiaImportacionAbierta(true);
+    archivoExcelRef.current?.click();
   };
 
   const consulta = normalizarTexto(busqueda);
@@ -284,7 +296,7 @@ export const ProyectosView: React.FC = () => {
                 <IconButton
                   aria-label="Importar proyectos desde Excel"
                   color="primary"
-                  onClick={() => archivoExcelRef.current?.click()}
+                  onClick={abrirImportacionExcel}
                   disabled={importando}
                   sx={{ flexShrink: 0 }}
                 >
@@ -367,6 +379,13 @@ export const ProyectosView: React.FC = () => {
 
       {crearAbierto && <DialogoProyecto key="crear-proyecto" proyecto={null} tieneMovimientos={false} onClose={() => setCrearAbierto(false)} />}
       {proyectoSeleccionado && <DialogoProyecto key={proyectoSeleccionado.id} proyecto={proyectoSeleccionado} tieneMovimientos={movimientos.some((movimiento) => movimiento.proyecto === proyectoSeleccionado.nombre)} onClose={() => setProyectoSeleccionado(null)} />}
+      <Snackbar
+        open={guiaImportacionAbierta}
+        autoHideDuration={10000}
+        onClose={() => setGuiaImportacionAbierta(false)}
+        message="Ingrese los proyectos en este orden: Nombre del proyecto, Cliente, Fecha de inicio, Fecha prevista a terminar, Estado (opcional). La primera fila debe contener los encabezados."
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
     </Stack>
   );
 };
